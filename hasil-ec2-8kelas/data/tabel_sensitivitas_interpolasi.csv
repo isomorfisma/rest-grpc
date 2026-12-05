@@ -1,0 +1,4 @@
+concurrency,crossover_log_kb,crossover_linear_kb,selisih_kb,kelas_bawah_byte,kelas_atas_byte
+10,91.3,94.2,3.0,75074,125243
+100,78.8,79.9,1.0,75074,125243
+500,94.6,97.8,3.1,75074,125243

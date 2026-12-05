@@ -299,7 +299,12 @@ if "4" in BAGIAN:
 if "5" in BAGIAN:
     print("\n[5] Random Forest (implementasi manual) dengan leave-one-group-out")
     FITUR = ["protocol_code", "payload_bytes", "concurrency"]
-    X, y, grup = df[FITUR].to_numpy(float), df.log_p50.to_numpy(), df.combo_id.to_numpy()
+    # Lipatan validasi: satu SEL (payload_class x concurrency) ditahan utuh beserta
+    # KEDUA protokolnya -> 24 lipatan. Memakai combo_id memberi 48 lipatan dan
+    # membocorkan kembaran protokol sel itu ke data latih, sehingga model cukup meniru
+    # kembarannya tanpa menggeneralisasi dan akurasinya terlalu optimistis.
+    grup_cv = (df.payload_class + "_" + df.concurrency.astype(str)).to_numpy()
+    X, y, grup = df[FITUR].to_numpy(float), df.log_p50.to_numpy(), grup_cv
 
     def rf():
         return rfm.RandomForestManual(n_pohon=300, kedalaman_maks=6, min_daun=3,

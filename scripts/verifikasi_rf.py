@@ -22,7 +22,10 @@ MAKS_FITUR = 2                                  # sama dengan RF_MAKS_FITUR di a
 
 df = pd.read_csv(f"{DATA}/dataset{SUF}.csv")
 X = df[["protocol_code", "payload_bytes", "concurrency"]].to_numpy(float)
-y, grup = np.log(df.p50_ms.to_numpy()), df.combo_id.to_numpy()
+# Lipatan validasi 24 sel, sama dengan analyze.py: satu payload_class x concurrency
+# ditahan beserta kedua protokolnya. combo_id akan memberi 48 lipatan yang bocor.
+grup_cv = (df.payload_class + "_" + df.concurrency.astype(str)).to_numpy()
+y, grup = np.log(df.p50_ms.to_numpy()), grup_cv
 
 model = {
     "manual": lambda: rfm.RandomForestManual(300, 6, 3, MAKS_FITUR, seed=42),

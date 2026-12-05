@@ -1,0 +1,4 @@
+efek,df,F_teramati,melebihi,p_permutasi,p_parametrik
+C(protocol):C(payload_class),7,477.6014,0,0.0004997501249375312,1.459789589678475e-255
+C(protocol):C(concurrency),2,5.9924,4,0.0024987506246876563,0.002633543960337542
+C(protocol):C(payload_class):C(concurrency),14,12.0086,0,0.0004997501249375312,3.9174765240743542e-25
