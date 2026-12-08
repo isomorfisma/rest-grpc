@@ -162,10 +162,21 @@ if "3" in BAGIAN and len(PROTO) == 2:
         baris.append((s, cc, selisih, ttest_ind(a, b, equal_var=False).pvalue))
     sel = pd.DataFrame(baris, columns=["payload_class", "concurrency", "selisih", "p"])
     sel["p_holm"] = multipletests(sel.p, method="holm")[1]
-    sel["pemenang"] = np.select(
-        [(sel.p_holm < .05) & (sel.selisih > .05), (sel.p_holm < .05) & (sel.selisih < -.05)],
-        [B, A], default="setara")
+    # Dua hal yang berbeda, dilaporkan di kolom yang berbeda (koreksi dosen 27 Nov butir A-66):
+    #   arah      = protokol mana yang p50-nya lebih rendah. Selalu terdefinisi, deskriptif.
+    #   keputusan = hasil pengujian: signifikan secara statistik (Holm) DAN memenuhi ambang
+    #               praktis 5%, atau signifikan tetapi di bawah ambang praktis, atau tidak
+    #               signifikan. Menggabungkan keduanya dalam satu kolom membuat "setara"
+    #               terbaca seolah dua sebab yang berbeda itu satu hal.
+    sel["arah"] = np.where(sel.selisih > 0, B, A)       # selisih > 0 → A lebih lambat → B lebih cepat
+    _sig, _praktis = sel.p_holm < .05, sel.selisih.abs() > .05
+    sel["keputusan"] = np.select(
+        [_sig & _praktis, _sig & ~_praktis],
+        ["signifikan statistik dan praktis", "signifikan statistik, di bawah ambang praktis"],
+        default="tidak signifikan setelah Holm")
+    sel["pemenang"] = np.where(_sig & _praktis, sel.arah, "setara")   # kolom lama, dipertahankan
     tabel(sel, "tabel_4_9_pemenang", index=False)
+    print("  ringkas keputusan:", dict(sel.groupby(["keputusan", "arah"]).size().items()))
     print(sel.to_string(index=False))
 
     # Tabel 4.10 — lokasi crossover dari rasio p50 berpasangan.
@@ -175,11 +186,27 @@ if "3" in BAGIAN and len(PROTO) == 2:
     # menentukan titik potong. Yang dilaporkan: (1) rentang yang pasti dari data, yaitu dua kelas
     # bertetangga tempat pemenang berganti, dan (2) estimasi titik crossover dengan interpolasi
     # linear log-rasio terhadap log ukuran payload di antara kedua kelas, beserta interval
-    # kepercayaan 95% dari bootstrap repetisi.
+    # kepercayaan 95% dari bootstrap.
+    #
+    # Bootstrap-nya meresampel kedua protokol SECARA INDEPENDEN di dalam setiap sel
+    # (payload_class x concurrency), bukan meresampel rasio per repetisi (koreksi dosen
+    # 27 Nov butir A-45..47). Alasannya: nomor repetisi REST dan gRPC hanya penanda
+    # administratif. Kedua protokol dijalankan pada blok waktu terpisah, jadi repetisi
+    # ke-i REST tidak punya hubungan apa pun dengan repetisi ke-i gRPC, dan memasangkannya
+    # akan mengandaikan korelasi yang tidak ada.
+    #
+    # Taksiran TITIK tidak terpengaruh, dan itu identitas, bukan kebetulan:
+    #   mean_i( log a_i - log b_i ) == mean(log a) - mean(log b)
+    # karena himpunan indeksnya sama. Yang berubah hanya ragamnya, sehingga intervalnya
+    # melebar sedikit -- resampling independen tidak meniadakan derau yang dipakai bersama.
     pasang = df.pivot_table(index=["payload_class", "payload_bytes", "concurrency", "rep"],
                             columns="protocol", values="p50_ms").reset_index()
     pasang["log_rasio"] = np.log(pasang[A] / pasang[B])         # > 0 → B lebih cepat
     pasang["menang_b"] = (pasang.log_rasio > 0).astype(int)
+    # sampel mentah per protokol, dipakai bootstrap independen di bawah
+    mentah = {(cc, b): (np.log(g[g.protocol == A].p50_ms.values),
+                        np.log(g[g.protocol == B].p50_ms.values))
+              for (cc, b), g in df.groupby(["concurrency", "payload_bytes"])}
     rng = np.random.default_rng(c["experiment"]["seed"])
 
     def potong(lb1, y1, lb2, y2):                               # titik y = 0 pada sumbu log10(byte)
@@ -189,9 +216,11 @@ if "3" in BAGIAN and len(PROTO) == 2:
     for cc, g in pasang.groupby("concurrency"):
         sel_c = g.groupby("payload_bytes").log_rasio
         rata = sel_c.mean().sort_index()
-        sampel = {b: v.values for b, v in sel_c}
+        def tarik(b):                       # satu tarikan bootstrap: selisih rata-rata log, independen
+            a_, b_ = mentah[(cc, b)]
+            return rng.choice(a_, len(a_)).mean() - rng.choice(b_, len(b_)).mean()
         for b, m in rata.items():
-            ci = np.percentile([rng.choice(sampel[b], len(sampel[b])).mean() for _ in range(2000)], [2.5, 97.5])
+            ci = np.percentile([tarik(b) for _ in range(2000)], [2.5, 97.5])
             kurva.append((cc, b, m, *ci, g[g.payload_bytes == b].menang_b.mean()))
         bs = rata.index.values
         for b1, b2 in zip(bs[:-1], bs[1:]):
@@ -199,8 +228,7 @@ if "3" in BAGIAN and len(PROTO) == 2:
                 continue
             lb1, lb2 = np.log10(b1), np.log10(b2)
             titik = potong(lb1, rata[b1], lb2, rata[b2])
-            boot = [potong(lb1, rng.choice(sampel[b1], len(sampel[b1])).mean(),
-                           lb2, rng.choice(sampel[b2], len(sampel[b2])).mean()) for _ in range(2000)]
+            boot = [potong(lb1, tarik(b1), lb2, tarik(b2)) for _ in range(2000)]
             lo, hi = np.percentile(boot, [2.5, 97.5])
             hasil.append({"concurrency": cc, "kelas_bawah_byte": int(b1), "kelas_atas_byte": int(b2),
                           "pemenang_bawah": A if rata[b1] < 0 else B, "pemenang_atas": A if rata[b2] < 0 else B,

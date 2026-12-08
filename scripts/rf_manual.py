@@ -57,6 +57,16 @@ class PohonRegresi:
             if not sah.any():
                 continue
             cn, s1, s2 = cn[sah], s1[sah], s2[sah]
+            # INVARIANT yang membuat kedua pembagian di bawah ini aman (koreksi dosen 27 Nov
+            # butir C-112). Dua penjaga, berurutan, dan keduanya diperlukan:
+            #   1. len(nilai) < 2 -> continue di atas. Jadi selalu ada >= 2 nilai unik, sehingga
+            #      array ambang (cumsum[:-1]) tidak kosong dan setiap sisi memuat >= 1 kelompok.
+            #   2. penyaringan `sah` DI SINI, SEBELUM SSE dihitung. Jadi cn >= min_daun >= 1 dan
+            #      n - cn >= min_daun >= 1 untuk setiap kandidat yang tersisa.
+            # Akibatnya cn > 0 dan n - cn > 0 selalu benar: pembagian nol tidak mungkin terjadi,
+            # dan tidak ada nilai nan/inf yang perlu ditutup dengan mask sesudahnya.
+            # Diuji di tests/test_rf_manual.py: fitur konstan, dua nilai unik, dan simpul yang
+            # jumlah sampelnya tepat di batas 2 * min_daun.
             sse_kiri = s2 - s1 ** 2 / cn
             sse_kanan = (y ** 2).sum() - s2 - (y.sum() - s1) ** 2 / (n - cn)
             turun = sse_induk - (sse_kiri + sse_kanan)
@@ -104,8 +114,16 @@ class RandomForestManual:
         for _ in range(self.n_pohon):
             b = rng.integers(0, len(y), len(y))                   # sampel bootstrap
             self.pohon.append(PohonRegresi(self.kedalaman_maks, self.min_daun, self.maks_fitur, rng).fit(X[b], y[b]))
-        total = sum(p.penting / p.penting.sum() for p in self.pohon if p.penting.sum() > 0)
-        self.feature_importances_ = total / total.sum()
+        # Hanya pohon yang benar-benar pernah membelah ikut menyumbang importance.
+        # Bila TIDAK ADA pohon yang membelah -- target konstan, atau seluruh fitur konstan --
+        # maka tidak ada penurunan SSE yang bisa diatribusikan ke fitur mana pun. Jawaban yang
+        # benar adalah importance nol merata, bukan galat. Tanpa penjaga ini sum() atas
+        # generator kosong mengembalikan int 0 dan pembagian di baris berikutnya gagal dengan
+        # AttributeError. Ditemukan oleh tests/test_rf_manual.py (koreksi dosen 27 Nov C-112).
+        bagian = [p.penting / p.penting.sum() for p in self.pohon if p.penting.sum() > 0]
+        total = np.sum(bagian, axis=0) if bagian else np.zeros(X.shape[1])
+        jumlah = total.sum()
+        self.feature_importances_ = total / jumlah if jumlah > 0 else total
         return self
 
     def predict(self, X):

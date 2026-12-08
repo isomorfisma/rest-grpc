@@ -25,6 +25,28 @@ trap 'rm -f "$CFG_FILE" "$GENSTAT"' EXIT
 mkdir -p "$RAW" "$(dirname "$RUNLOG")"
 [ -f "$RUNLOG" ] || echo "protocol,payload_class,concurrency,rep,block,start_ts,end_ts,gen_cpu_pct,gen_rss_mb" > "$RUNLOG"
 
+# sah_hasil <berkas> → 0 bila berkas itu hasil run yang selesai dan bisa dipakai.
+# Sah berarti: JSON-nya utuh, memuat seluruh kunci yang dibaca scripts/build_dataset.py
+# (fungsi dari_k6) beserta penanda identitas run, dan jumlah permintaannya bukan nol.
+# Hanya memakai python3 standar, supaya tidak menambah dependensi di mesin eksperimen.
+sah_hasil () {
+  python3 - "$1" <<'PY' 2>/dev/null
+import json, sys
+WAJIB = ("p50_ms", "p95_ms", "p99_ms", "mean_ms", "requests", "rps", "error_rate",
+         "protocol", "payload_class", "concurrency", "rep", "tool")
+try:
+    with open(sys.argv[1]) as f:
+        j = json.load(f)
+except Exception:
+    sys.exit(1)
+if not isinstance(j, dict) or [k for k in WAJIB if k not in j]:
+    sys.exit(1)
+if not (isinstance(j["requests"], (int, float)) and j["requests"] > 0):
+    sys.exit(1)
+sys.exit(0)
+PY
+}
+
 # info <nama-protokol> <filter-jq> → satu nilai dari entri protokol tersebut
 info () { jq -r --arg n "$1" '.protocols[] | select(.name==$n) | '"$2" "$CFG_FILE"; }
 
@@ -77,7 +99,18 @@ for b in $(seq 1 "$NB"); do
 
     while read -r s c r <&3; do
       out="$RAW/${p}_${s}_${c}_rep$(printf %02d "$r").json"
-      [ -s "$out" ] && continue                                 # sudah ada → lewati
+      # Resume: lewati hanya bila berkasnya BENAR-BENAR hasil run yang selesai.
+      # Sebelumnya cukup "berkas tidak kosong", sehingga run yang terpotong di tengah
+      # (k6 dibunuh, disk penuh, JSON separuh) ikut dilewati dan baru tertangkap pada
+      # validasi kelengkapan sesudah seluruh eksperimen selesai. Sekarang dicek di tempat.
+      # (koreksi dosen 27 November 2026 butir C-54/110 — reproduktibilitas)
+      if [ -s "$out" ]; then
+        if sah_hasil "$out"; then
+          continue
+        fi
+        echo "[$(date +%T)] HASIL TIDAK SAH, dijalankan ulang: $out" >&2
+        rm -f "$out"
+      fi
       beban "$p" "$s" "$c" "$WARMUP" "$r" >/dev/null || true     # warm-up, dibuang
       t0=$(date +%s)
       if beban "$p" "$s" "$c" "$DUR" "$r" "$out" >/dev/null; then

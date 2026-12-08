@@ -1,0 +1,10 @@
+bagian,suku,df,sum_sq,F,p,putusan
+aditivitas blok,C(block):C(protocol),2,0.09146,6.630583,0.00141,signifikan
+aditivitas blok,C(block):C(payload_class),14,0.103567,1.072615,0.379354,tidak signifikan
+split-plot protokol,C(protocol) / C(block):C(protocol),1,12.397177,271.094895,0.003668,selamat
+tren waktu di dalam blok,spearman grpc blok 1,120,,0.035398,0.701104,tidak ada tren
+tren waktu di dalam blok,spearman grpc blok 2,120,,0.089895,0.328855,tidak ada tren
+tren waktu di dalam blok,spearman grpc blok 3,120,,0.143718,0.117344,tidak ada tren
+tren waktu di dalam blok,spearman rest blok 1,120,,-0.280783,0.001894,ada tren
+tren waktu di dalam blok,spearman rest blok 2,120,,0.244434,0.007133,ada tren
+tren waktu di dalam blok,spearman rest blok 3,120,,0.228356,0.012122,ada tren
